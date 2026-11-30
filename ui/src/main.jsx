@@ -11,12 +11,6 @@ import {
   getWebInstrumentations,
 } from "@grafana/faro-web-sdk";
 import { ReactIntegration } from "@grafana/faro-react";
-import {
-  createRoutesFromChildren,
-  matchRoutes,
-  useLocation,
-  useNavigationType,
-} from "react-router-dom";
 
 // Frontend (RUM) telemetry to the estate Faro collector -> ObserveNow
 // (stephgen-medussa). Endpoint can be overridden per build with VITE_FARO_URL.
@@ -35,14 +29,10 @@ if (import.meta.env.VITE_FARO_DISABLED !== "true") {
         captureConsole: true,
         captureGlobalErrors: true,
       }),
-      new ReactIntegration({
-        router: new ReactIntegration.ReactRouterV6Instrumentation({
-          createRoutesFromChildren,
-          matchRoutes,
-          useLocation,
-          useNavigationType,
-        }),
-      }),
+      // faro-react 1.19 has no ReactIntegration.ReactRouterV6Instrumentation;
+      // calling it threw before React mounted (blank page). Router tracking can
+      // come back later via createReactRouterV6DataOptions + withFaroRouterInstrumentation.
+      new ReactIntegration(),
     ],
   });
 }

@@ -39,8 +39,15 @@ say() { printf '\033[1;36m▸ %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 # ---------------------------------------------------------------- locust
+free_port() { # free_port <port>: kill a stale listener (e.g. a port-forward left by an interrupted run)
+  local pids
+  pids=$(lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null || true)
+  [ -n "$pids" ] && { kill $pids 2>/dev/null || true; sleep 0.5; }
+  return 0
+}
 locust() { # locust <users> <rate>
   local port=18098 pf
+  free_port "$port"
   "$KUBECTL" --context "$CTX" -n "$NS" port-forward svc/locust "$port:8098" >/dev/null 2>&1 & pf=$!
   trap 'kill $pf 2>/dev/null || true' RETURN
   for _ in $(seq 1 25); do curl -s -o /dev/null "http://localhost:$port/" && break; sleep 0.2; done
@@ -50,6 +57,7 @@ locust() { # locust <users> <rate>
 }
 locust_users() {
   local port=18099 pf n
+  free_port "$port"
   "$KUBECTL" --context "$CTX" -n "$NS" port-forward svc/locust "$port:8098" >/dev/null 2>&1 & pf=$!
   for _ in $(seq 1 25); do curl -s -o /dev/null "http://localhost:$port/" && break; sleep 0.2; done
   n=$(curl -s "http://localhost:$port/stats/requests" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("user_count","?"))' 2>/dev/null || echo "?")
