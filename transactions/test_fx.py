@@ -23,3 +23,8 @@ def test_unknown_currency_rejected():
 def test_account_without_currency_defaults_to_usd():
     assert fx.account_currency({"balance": 10}) == "USD"
     assert fx.account_currency({"currency": "eur"}) == "EUR"
+
+
+def test_cents_are_preserved():
+    assert fx.convert(12.5, "USD", "USD") == 12.5
+    assert fx.convert(19.99, "USD", "CAD") == 27.39

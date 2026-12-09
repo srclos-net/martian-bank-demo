@@ -26,4 +26,4 @@ def convert(amount, from_currency=BASE_CURRENCY, to_currency=BASE_CURRENCY):
     if from_currency not in RATES or to_currency not in RATES:
         raise ValueError(f"unsupported currency pair {from_currency}->{to_currency}")
     rate = RATES[to_currency] / RATES[from_currency]
-    return round(amount * rate)
+    return round(amount * rate, 2)
