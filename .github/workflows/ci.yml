@@ -202,6 +202,7 @@ jobs:
         run: |
           echo "Environment: $SHIPYARD_ENVIRONMENT_URL"
           npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
           BASE_URL="$SHIPYARD_ENVIRONMENT_URL" BYPASS_TOKEN="$SHIPYARD_BYPASS_TOKEN" npx playwright test
       - name: Upload Playwright report
         if: always() && steps.token.outputs.present == 'true'

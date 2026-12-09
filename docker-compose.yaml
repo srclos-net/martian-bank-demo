@@ -6,8 +6,6 @@
 # Shipyard ephemeral environment. Everything the services need is declared
 # inline: no .env files, no external database.
 
-version: "3.9"
-
 services:
   mongo:
     image: mongo:7
@@ -170,6 +168,21 @@ services:
     depends_on:
       - mongo
     restart: always
+    networks:
+      - bankapp-network
+
+  seed:
+    # One-shot job: demo customer with checking and savings accounts.
+    build:
+      context: ./seed
+    image: martian-bank-seed
+    labels:
+      shipyard.job: 'true'
+      shipyard.job.restartPolicy: 'OnFailure'
+      shipyard.job.backoffLimit: '5'
+    depends_on:
+      - nginx
+    restart: "no"
     networks:
       - bankapp-network
 
