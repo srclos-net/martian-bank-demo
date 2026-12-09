@@ -15,6 +15,9 @@ services:
     labels:
       shipyard.readiness.exec.command: '["mongosh", "--quiet", "--eval", "db.adminCommand(\"ping\")"]'
       shipyard.readiness.initial_delay: '5'
+      shipyard.readiness.timeout_seconds: '10'
+      shipyard.readiness.period: '10'
+      shipyard.readiness.failure_threshold: '12'
     networks:
       - bankapp-network
 
