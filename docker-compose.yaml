@@ -1,48 +1,62 @@
 # Copyright (c) 2023 Cisco Systems, Inc. and its affiliates All rights reserved.
 # Use of this source code is governed by a BSD-style
 # license that can be found in the LICENSE file.
-
-version: "3.9"
+#
+# Runs the full Martian Bank stack locally (docker compose up) and as a
+# Shipyard ephemeral environment. Everything the services need is declared
+# inline: no .env files, no external database.
 
 services:
   mongo:
-      image: mongo
-      restart: always
-      environment:
-        MONGO_INITDB_ROOT_USERNAME: root
-        MONGO_INITDB_ROOT_PASSWORD: example
-      networks:
+    image: mongo:7
+    expose:
+      - "27017"
+    restart: always
+    labels:
+      shipyard.readiness.exec.command: '["mongosh", "--quiet", "--eval", "db.adminCommand(\"ping\")"]'
+      shipyard.readiness.initial_delay: '5'
+      shipyard.readiness.timeout_seconds: '10'
+      shipyard.readiness.period: '10'
+      shipyard.readiness.failure_threshold: '12'
+    networks:
+      - bankapp-network
+
+  nginx:
+    build:
+      context: ./nginx
+    container_name: nginx
+    hostname: nginx
+    image: martian-bank-nginx
+    labels:
+      shipyard.route: '/'
+      shipyard.primary-route: 'true'
+    ports:
+      - "8080:8080"
+    depends_on:
+      - customer-auth
+      - atm-locator
+      - dashboard
+      - ui
+    restart: always
+    networks:
       - bankapp-network
 
   ui:
     build:
       context: ./ui
-    labels:
-      shipyard.route: '/'
     container_name: ui
     hostname: ui
     image: martian-bank-ui
     ports:
       - "3000:3000"
     restart: always
-    env_file:
-      - ./ui/.env
-    networks:
-      - bankapp-network
-
-  nginx:
-    build: 
-      context: ./nginx
-    container_name: nginx
-    hostname: nginx
-    image: martian-bank-nginx
-    ports:
-      - "8080:8080"
-    depends_on:
-      - customer-auth
-      - atm-locator
-      - ui
-    restart: always
+    environment:
+      # Browser calls go through nginx on the same origin.
+      VITE_USERS_URL: /api/users
+      VITE_ATM_URL: /api/atm
+      VITE_ACCOUNTS_URL: /api/account
+      VITE_TRANSFER_URL: /api/transaction
+      VITE_LOAN_URL: /api/loan
     networks:
       - bankapp-network
 
@@ -54,8 +68,13 @@ services:
     image: martian-bank-customer-auth
     ports:
       - "8000:8000"
-    env_file:
-      - ./customer-auth/.env
+    environment:
+      DATABASE_HOST: mongo
+      PORT: "8000"
+      JWT_SECRET: martian-bank-preview
+      NODE_ENV: development
+    depends_on:
+      - mongo
     restart: always
     networks:
       - bankapp-network
@@ -64,33 +83,43 @@ services:
     build:
       context: ./atm-locator
     container_name: atm-locator
-    hostname: martian-bank-atm-locator
+    hostname: atm-locator
     image: martian-bank-atm-locator
     ports:
       - "8001:8001"
-    env_file:
-      - ./atm-locator/.env
+    environment:
+      DATABASE_HOST: mongo
+      PORT: "8001"
+      NODE_ENV: development
+    depends_on:
+      - mongo
     restart: always
     networks:
       - bankapp-network
-  
+
   dashboard:
-    container_name: dashboard
-    hostname: dashboard
-    ports:
-      - "5000:5000"
-    restart: always
-    image: martian-bank-dashboard
     build:
       context: .
       dockerfile: dashboard/Dockerfile
+    container_name: dashboard
+    hostname: dashboard
+    image: martian-bank-dashboard
+    ports:
+      - "5000:5000"
     environment:
+      DB_URL: mongodb://mongo:27017/
+      SERVICE_PROTOCOL: http
       ACCOUNT_HOST: accounts
       TRANSACTION_HOST: transactions
       LOAN_HOST: loan
+    depends_on:
+      - accounts
+      - transactions
+      - loan
+    restart: always
     networks:
       - bankapp-network
-    
+
   accounts:
     build:
       context: .
@@ -98,6 +127,31 @@ services:
     container_name: accounts
     hostname: accounts
     image: martian-bank-accounts
+    expose:
+      - "50051"
+    environment:
+      DB_URL: mongodb://mongo:27017/
+      SERVICE_PROTOCOL: http
+    depends_on:
+      - mongo
+    restart: always
+    networks:
+      - bankapp-network
+
+  transactions:
+    build:
+      context: .
+      dockerfile: transactions/Dockerfile
+    container_name: transactions
+    hostname: transactions
+    image: martian-bank-transactions
+    expose:
+      - "50052"
+    environment:
+      DB_URL: mongodb://mongo:27017/
+      SERVICE_PROTOCOL: http
+    depends_on:
+      - mongo
     restart: always
     networks:
       - bankapp-network
@@ -109,30 +163,29 @@ services:
     container_name: loan
     hostname: loan
     image: martian-bank-loan
+    expose:
+      - "50053"
+    environment:
+      DB_URL: mongodb://mongo:27017/
+      SERVICE_PROTOCOL: http
+    depends_on:
+      - mongo
     restart: always
     networks:
       - bankapp-network
 
-  transactions:
+  seed:
+    # One-shot job: demo customer with checking and savings accounts.
     build:
-      context: .
-      dockerfile: transactions/Dockerfile
-    container_name: transactions
-    hostname: martian-bank-transactions
-    image: martian-bank-transactions
-    restart: always
-    networks:
-      - bankapp-network 
-
-  locust:
-    build:
-      context: ./performance_locust
-    container_name: locust
-    hostname: locust
-    ports:
-      - "8089:8089"
-    image: martian-bank-locust
-    restart: always
+      context: ./seed
+    image: martian-bank-seed
+    labels:
+      shipyard.job: 'true'
+      shipyard.job.restartPolicy: 'OnFailure'
+      shipyard.job.backoffLimit: '5'
+    depends_on:
+      - nginx
+    restart: "no"
     networks:
       - bankapp-network
 

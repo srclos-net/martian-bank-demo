@@ -149,23 +149,68 @@ jobs:
           git pull --rebase --autostash origin main
           git push origin main
 
-  shipyard-preview:
-    # Per-PR ephemeral environment built by Shipyard from the repo's
-    # docker-compose.yaml (repo must have a matching Application in the
-    # Shipyard org). Green-with-warning until the SHIPYARD_API_TOKEN
-    # repo secret exists. Shipyard does NOT push images: these are
-    # throwaway preview stacks, not production artifacts.
+  unit-tests:
+    # Fast service-level tests (pytest). Runs on every PR.
     runs-on: ubuntu-latest
-    needs: guard
-    if: github.event_name == 'pull_request' && needs.guard.outputs.build == 'true'
+    if: github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: pytest (transactions)
+        working-directory: transactions
+        run: |
+          pip install -q pytest
+          # exit code 5 = no tests collected
+          python -m pytest -q || [ $? -eq 5 ]
+
+  shipyard-preview:
+    # Per-PR ephemeral environment built by Shipyard from the repo's
+    # docker-compose.yaml, then the Playwright e2e suite (e2e/) runs
+    # against it. Needs the SHIPYARD_API_TOKEN repo secret.
+    name: shipyard-preview (e2e)
+    runs-on: ubuntu-latest
+    needs: guard
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for Shipyard API token
+        id: token
+        env:
+          SHIPYARD_API_TOKEN: ${{ secrets.SHIPYARD_API_TOKEN }}
+        run: |
+          if [ -z "$SHIPYARD_API_TOKEN" ]; then
+            echo "::warning::SHIPYARD_API_TOKEN secret is not set; skipping preview e2e"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Wait for the Shipyard preview environment
-        continue-on-error: true
+        if: steps.token.outputs.present == 'true'
         uses: shipyard/shipyard-action@1.0.0
         with:
           api-token: ${{ secrets.SHIPYARD_API_TOKEN }}
-          timeout-minutes: 60
+          timeout-minutes: 30
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.present == 'true'
+        with:
+          node-version: '20'
+      - name: Playwright e2e against the preview environment
+        if: steps.token.outputs.present == 'true'
+        working-directory: e2e
+        run: |
+          echo "Environment: $SHIPYARD_ENVIRONMENT_URL"
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          BASE_URL="$SHIPYARD_ENVIRONMENT_URL" BYPASS_TOKEN="$SHIPYARD_BYPASS_TOKEN" npx playwright test
+      - name: Upload Playwright report
+        if: always() && steps.token.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 7
 
   pr-build:
     runs-on: ubuntu-latest
