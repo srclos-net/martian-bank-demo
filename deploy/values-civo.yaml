@@ -54,4 +54,4 @@ autoscaling:
 # Pin the CI-built images (set by .github/workflows/ci.yml).
 image:
   repository: ghcr.io/srclos-net/martian-bank-demo
-  tag: sha-81e5d3f
+  tag: sha-4ce9b10
