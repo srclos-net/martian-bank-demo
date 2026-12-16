@@ -13,6 +13,7 @@ from dotmap import DotMap
 
 # Configure the logging settings
 import logging
+import fx
 
 logging.basicConfig(
     level=logging.DEBUG, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -154,8 +155,13 @@ class TransactionGeneric:
         if sender["balance"] < amount:
             return {"approved": False, "message": "Insufficient Balance"}
 
+        # Credit the receiver in their own account currency.
+        credited = fx.convert(
+            amount, fx.account_currency(sender), fx.account_currency(receiver)
+        )
+
         sender["balance"] -= amount
-        receiver["balance"] += amount
+        receiver["balance"] += credited
 
         # update sender account
         collection_accounts.update_one(
@@ -175,6 +181,9 @@ class TransactionGeneric:
                 "sender": sender["account_number"],
                 "receiver": receiver["account_number"],
                 "amount": amount,
+                "currency": fx.account_currency(sender),
+                "credited_amount": credited,
+                "credited_currency": fx.account_currency(receiver),
                 "reason": reason,
                 "time_stamp": datetime.datetime.now(),
             }
